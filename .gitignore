@@ -238,3 +238,8 @@ __marimo__/
 Logs/
 src/Logs/
 crc_support/Logs/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
