@@ -1,0 +1,46 @@
+{
+  "adapters": {
+    "aider": {
+      "errors": [],
+      "evidence": false,
+      "heartbeat": false,
+      "present": false,
+      "withheld_unparseable": false,
+      "withheld_unrecognized": false
+    },
+    "claude": {
+      "errors": [],
+      "evidence": false,
+      "heartbeat": false,
+      "present": true,
+      "withheld_unparseable": false,
+      "withheld_unrecognized": false
+    },
+    "codex": {
+      "errors": [],
+      "evidence": false,
+      "heartbeat": false,
+      "present": true,
+      "withheld_unparseable": false,
+      "withheld_unrecognized": false
+    },
+    "vscode_chat": {
+      "errors": [],
+      "evidence": false,
+      "heartbeat": false,
+      "present": true,
+      "withheld_unparseable": false,
+      "withheld_unrecognized": false
+    }
+  },
+  "bootstrap": {
+    "git_dir_is_file": false,
+    "hooks_path_set": true,
+    "sitecustomize_installed": false
+  },
+  "capture_package": "3f91a33e4abbbbbe9767ccd403365b8b780b2c199c2863508d302d7bac2fdda2",
+  "redaction_ok": true,
+  "schema_version": "1",
+  "snapshot_ok": true,
+  "workspace_root_mismatch": false
+}
