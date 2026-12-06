@@ -96,3 +96,21 @@ python -m pytest "tests/test_bundle2_routing.py::test_message_one_hop" -v
 Then open `Logs/4_2_Message_One_Hop.log` next to
 `crc_support/correct_logs/4_2_Message_One_Hop.log` to see which message your
 server sent, dropped, or misrouted.
+
+### When your server crashes
+
+Your server runs on a background thread, so an exception in any of your
+handlers stops that server for the rest of the scenario. When that happens
+the failure message starts with the real error, for example:
+
+```text
+Server 'theshire' crashed with an exception:
+Traceback (most recent call last):
+  File "src/ChatServer.py", line 414, in send_message_to_host
+    ...
+AttributeError: 'bytes' object has no attribute 'last_hop_id'
+```
+
+Fix that exception first. Any `Wrong number of ...` lines after it only
+happened because the crashed server stopped answering. The same traceback is
+written into `Logs/<scenario>.log`.

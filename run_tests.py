@@ -443,27 +443,32 @@ class BundleTestRunner:
         print(f"\nRunning: {' '.join(cmd)}")
         print("=" * 80)
 
+        # Stream output as it arrives instead of buffering it until pytest
+        # exits. If the process hangs after the tests finish (e.g. a thread
+        # left blocked by a crashed student server), the student has still
+        # seen every result and traceback, and Ctrl+C does not discard them.
+        # stderr is merged into stdout so neither pipe can fill and block.
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
             errors="replace",
             cwd=str(self.root_dir),
             env=self._subprocess_env(),
         )
         self._pytest_proc = proc
+        output_lines = []
         try:
-            stdout, stderr = proc.communicate()
+            for line in proc.stdout:
+                print(line, end="", flush=True)
+                output_lines.append(line)
+            proc.wait()
         finally:
             self._pytest_proc = None
 
-        if stdout:
-            print(stdout)
-        if stderr:
-            print(stderr)
-
-        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+        stdout = "".join(output_lines)
+        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, "")
 
     def run_tests_with_json(self):
         """Run pytest with JSON output to get detailed test information."""
@@ -660,9 +665,12 @@ class BundleTestRunner:
     def _summarize_longrepr(self, longrepr, max_len=140):
         """Pull the most useful one-liner out of a pytest longrepr string.
 
-        Prefer pytest's `E   ...` error marker; fall back to the last line
-        containing 'assert' or 'Error:'; final fallback is the last non-empty
-        line. Truncated to max_len so the focus view stays scannable.
+        Prefer the first of pytest's `E   ...` error lines, which carries the
+        assertion message; the last one is usually just `assert False`. When
+        the message embeds a traceback (e.g. a crashed server thread), append
+        the exception line and the innermost file:line so the focus view names
+        the real error. Falls back to the last line containing 'assert' or
+        'Error:', then the last non-empty line. Truncated to max_len.
         """
         if not longrepr:
             return ""
@@ -671,12 +679,36 @@ class BundleTestRunner:
         lines = [line.rstrip() for line in longrepr.splitlines() if line.strip()]
         if not lines:
             return ""
-        candidate = ""
-        for line in reversed(lines):
+        # Under --tb=short every message line carries the `E ` marker; under
+        # --tb=no only the first does and the rest are merely indented, so
+        # take everything from the first marked line onward.
+        error_lines = []
+        for line in lines:
             stripped = line.lstrip()
             if stripped.startswith("E "):
-                candidate = stripped[2:].strip()
-                break
+                error_lines.append(stripped[2:].strip())
+            elif error_lines:
+                error_lines.append(stripped)
+        candidate = ""
+        if error_lines:
+            candidate = error_lines[0]
+            if candidate.startswith("AssertionError: "):
+                candidate = candidate[len("AssertionError: "):]
+            location = ""
+            exception_line = ""
+            for line in error_lines[1:]:
+                file_match = re.match(r'File "([^"]+)", line (\d+)', line)
+                if file_match:
+                    location = "%s:%s" % (Path(file_match.group(1)).name,
+                                          file_match.group(2))
+                elif re.match(r"^[A-Za-z_][\w.]*(Error|Exception)\b.*", line) \
+                        and not line.startswith("AssertionError"):
+                    exception_line = line
+                    break
+            if exception_line:
+                candidate = "%s %s" % (candidate, exception_line)
+                if location:
+                    candidate += " (%s)" % location
         if not candidate:
             for line in reversed(lines):
                 if "assert " in line or "Error:" in line:

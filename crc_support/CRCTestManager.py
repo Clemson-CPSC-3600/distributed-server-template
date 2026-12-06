@@ -113,8 +113,10 @@ class CRCTestManager(object):
             print("%s passed: %r" % (result['test'], result['passed']))
             if result['errors']:
                 print("%s" % (result['errors']))
-            if result['exception']:
-                print(traceback.format_exc())
+            if result['exception'] and not result['errors']:
+                # errors already carries the formatted traceback when there is
+                # one; format_exc() here would only print "NoneType: None".
+                print("%s raised %r" % (result['test'], result['exception']))
         
         return score, results
 
