@@ -64,13 +64,25 @@ class CRCClient(object):
         
 
     def start_listening_to_server(self):
-        x = threading.Thread(target=self.listen_for_server_input)
+        # Daemon thread: this loop blocks in recv() until the server closes the
+        # socket. If the student's server thread crashes it never does, and a
+        # non-daemon reader would keep the whole pytest process alive forever.
+        x = threading.Thread(target=self.listen_for_server_input,
+                             name="client-listener:%s" % self.client_name,
+                             daemon=True)
         x.start()
 
 
     def listen_for_server_input(self):
         while not self.request_terminate:
-            rcvd = self.sock.recv(2048)
+            try:
+                rcvd = self.sock.recv(2048)
+            except OSError:
+                # The test harness closes this socket during teardown; that is
+                # a normal shutdown, not a client crash.
+                if self.request_terminate:
+                    return
+                raise
             if rcvd:
                 self.handle_messages(rcvd)
             else:

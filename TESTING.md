@@ -97,3 +97,21 @@ python tools/trace_network.py --scenario 4_2_Message_One_Hop
 ```
 
 [DEBUGGING.md](DEBUGGING.md) explains how to read the result.
+
+### When your server crashes
+
+Your server runs on a background thread, so an exception in any of your
+handlers stops that server for the rest of the scenario. When that happens
+the failure message starts with the real error, for example:
+
+```text
+Server 'theshire' crashed with an exception:
+Traceback (most recent call last):
+  File "src/ChatServer.py", line 414, in send_message_to_host
+    ...
+AttributeError: 'bytes' object has no attribute 'last_hop_id'
+```
+
+Fix that exception first. Any `Wrong number of ...` lines after it only
+happened because the crashed server stopped answering. The same traceback is
+written into `Logs/<scenario>.log`.
