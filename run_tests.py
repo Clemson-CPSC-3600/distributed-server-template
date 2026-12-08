@@ -400,6 +400,60 @@ class BundleTestRunner:
         except (ValueError, OSError):
             return str(path)
 
+    @staticmethod
+    def _graded_bundles_in_source(test_file):
+        """Return (graded, bundles) for a test file that failed to import.
+
+        The module never finished importing, so its markers can't be
+        inspected; read them from the source instead. Only real
+        `<x>.mark.bundle(...)` calls count -- infrastructure tests mention
+        "mark.bundle" in docstrings and string fixtures, and misreading one
+        of those as graded would block every bundle for every student
+        (e.g. in the Gradescope zip, where tools/ is absent and such files
+        fail to import). A marker whose bundle isn't a literal 1-3 is
+        assumed to touch every bundle: over-blocking beats awarding a
+        bundle whose tests never ran.
+        """
+        import ast
+
+        try:
+            source = test_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False, set()
+
+        found = []  # one entry per marker: an int bundle, or None if unknown
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            # The test file itself is broken. Fall back to marker lines that
+            # look like code (a decorator or pytestmark), not prose.
+            pattern = re.compile(
+                r"^\s*(?:@|pytestmark\b.*)[\w.]*mark\.bundle\(\s*([^)]*)\)",
+                re.MULTILINE,
+            )
+            for match in pattern.finditer(source):
+                arg = match.group(1).strip()
+                found.append(int(arg) if arg.isdigit() else None)
+        else:
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "bundle"
+                        and isinstance(node.func.value, ast.Attribute)
+                        and node.func.value.attr == "mark"):
+                    continue
+                arg = node.args[0] if node.args else None
+                if (isinstance(arg, ast.Constant) and type(arg.value) is int):
+                    found.append(arg.value)
+                else:
+                    found.append(None)
+
+        if not found:
+            return False, set()
+        if None in found or not set(found) <= {1, 2, 3}:
+            return True, {1, 2, 3}
+        return True, set(found)
+
     def _describe_load_error(self, test_file, exc):
         """Summarize why a test module could not be imported.
 
@@ -430,25 +484,7 @@ class BundleTestRunner:
                 source_line = (frame.line or "").strip() or None
                 break
 
-        # Graded files are the ones that matter to the student's score.
-        # Decide from the source text, since the module never finished
-        # importing and its markers can't be inspected. A marker whose
-        # bundle number isn't a literal (or can't be read) is assumed to
-        # touch every bundle -- over-blocking beats awarding a bundle
-        # whose tests never ran.
-        try:
-            source = test_file.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            source = ""
-        graded = "mark.bundle" in source
-        bundles = set()
-        if graded:
-            literal = re.findall(r"mark\.bundle\(\s*(\d+)\s*\)", source)
-            bundles = {int(n) for n in literal}
-            any_marker = len(re.findall(r"mark\.bundle\(", source))
-            if (not bundles or len(literal) < any_marker
-                    or not bundles <= {1, 2, 3}):
-                bundles = {1, 2, 3}
+        graded, bundles = self._graded_bundles_in_source(test_file)
 
         message = str(exc).strip()
         if isinstance(exc, SyntaxError):

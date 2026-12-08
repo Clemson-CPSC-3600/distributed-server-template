@@ -183,6 +183,68 @@ def test_mixed_literal_and_nonliteral_markers_block_every_bundle(project):
     assert runner._load_errors[0]["bundles"] == [1, 2, 3]
 
 
+def test_marker_mentioned_only_in_docstring_is_not_graded(project):
+    """Regression: infrastructure tests mention @pytest.mark.bundle in prose
+    and string fixtures. In the Gradescope zip (no tools/) such a file fails
+    to import; misreading it as graded blocked every bundle, scoring the
+    reference solution 0/3."""
+    tests_dir, _pkg_dir, runner, scan = project
+    (tests_dir / "test_hooks.py").write_text(
+        '"""run_tests.py collects only @pytest.mark.bundle tests."""\n'
+        "from tools_absent_in_zip import verify_integrity\n"
+        "FIXTURE = '@pytest.mark.bundle(1)\\ndef test_x(): pass'\n"
+        "def test_x():\n"
+        "    pass\n"
+    )
+    (tests_dir / "test_ok.py").write_text(
+        "import pytest\n"
+        "@pytest.mark.bundle(1)\n"
+        "def test_fine():\n"
+        "    assert True\n"
+    )
+    scan()
+
+    assert runner._load_errors[0]["graded"] is False
+    passing = {"file": "test_ok.py", "class": None, "name": "test_fine",
+               "nodeid": "tests/test_ok.py::test_fine", "passed": True,
+               "points": 0, "longrepr": ""}
+    status = runner.compute_bundle_status({1: [passing], 2: [], 3: []})
+    assert status["bundles"][1]["complete"] is True
+    assert status["grade"] == "C"
+
+
+def test_unparseable_test_file_reads_markers_from_code_lines(project):
+    tests_dir, _pkg_dir, runner, scan = project
+    (tests_dir / "test_core.py").write_text(
+        '"""Mentions mark.bundle(3) in prose only."""\n'
+        "import pytest\n"
+        "@pytest.mark.bundle(2)\n"
+        "def test_x(:\n"
+        "    pass\n"
+    )
+    scan()
+
+    err = runner._load_errors[0]
+    assert err["graded"] is True
+    assert err["bundles"] == [2]
+    assert err["location"] == "tests/test_core.py:4"
+
+
+def test_class_pytestmark_bundle_is_read_from_source(project):
+    tests_dir, _pkg_dir, runner, scan = project
+    (tests_dir / "test_core.py").write_text(
+        "import pytest\n"
+        "raise ImportError('boom')\n"
+        "class TestThing:\n"
+        "    pytestmark = [pytest.mark.bundle(3)]\n"
+        "    def test_a(self):\n"
+        "        pass\n"
+    )
+    scan()
+
+    assert runner._load_errors[0]["bundles"] == [3]
+
+
 def test_successful_scan_records_no_errors(project):
     tests_dir, pkg_dir, runner, scan = project
     (pkg_dir / "server.py").write_text("class Server:\n    pass\n")
