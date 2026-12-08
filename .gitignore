@@ -255,6 +255,10 @@ autograder.zip
 # instructor. This single exclusion protects only the auth blob.
 .codex/auth.json
 
+# Rendered by tools/trace_network.py. The committed reference logs live in
+# crc_support/reference_traces/ as .txt, because *.log is ignored above.
+trace-logs/
+
 # Aider CLI transcript files (.aider.chat.history.md, .aider.input.history)
 # and its repo-map cache directory (.aider.tags.cache.v3/). Pre-adding this
 # pattern means aider's own auto-append-to-.gitignore behavior is a no-op
@@ -264,8 +268,10 @@ autograder.zip
 # the aider adapter's force_paths() -- see tests/_capture/agent_adapters/aider.py.
 .aider*
 
-# Preserve course-project runtime output exclusions. Golden reference logs
-# under crc_support/correct_logs/ remain tracked.
+# CRC test harness ephemeral output. CRCTestManager redirects each scenario's
+# stdout to Logs/<scenario>.log, and servers/clients may emit per-host
+# --log-file output to a Logs/ directory beside their own source. None of this
+# belongs in shared history.
 Logs/
 src/Logs/
 crc_support/Logs/

@@ -33,7 +33,7 @@
     ".githooks/post-commit": "09b09945295053a09bbe2904c3530f20afdd6f36945f4a037fe5f02d656d5406",
     ".github/workflows/capture-release.yml": "c42a6127fc646e1bb86ddd64fa8fc7a7689a43bb6197f6de6e6df070c0b070d2",
     ".github/workflows/integrity.yml": "2b92259f828a25d8b5828c4fa9fe1cb14ae501e0f3f43e49668e5635a8540d45",
-    ".gitignore": "7ce34c91aa0009e6516b5011cc2ebe3fc9e55629692505356e61eef1ef0ae13d",
+    ".gitignore": "ad664be1fd6a8c4e434217fbbc670efcaa49c4ce804c1b0d34c64eb69d4754bd",
     "AGENTS.md": "58cf96ea5c28e3352428d3825be13553db269752cabcc76c996675bebb055fc9",
     "AI_POLICY.md": "e424cee72142bfa2a7601098ec78a50429526664bf0387fd2aac7edf11aa8c10",
     "PROCESS_TRACKING.md": "4e4186238c82020cc15dbf3cfce242487b5419cae50b58946ebc440c006381d8",
@@ -139,13 +139,13 @@
     "tests/test_sitecustomize_payload.py": "a074ff35684431d8f36d468cfbbcc9afc94beae19015e1aabcbd4378f424c34e",
     "tests/test_verify_integrity_mode.py": "7e74eeb177c6d4542b4bfc0d2ae19fa0c6cc66080cba86a4be2502cef1fb8f19",
     "tests/test_workspace_root_mismatch.py": "9b335456944b104a9ca8f37b973097ef57bbd33b4fcc7b4b24ae8ce7be85b612",
-    "tools/INTEGRITY_HASHES.txt": "fe07351049b5ca0287d84c1362f29ec184a86360a1e48117290803e56957f7b7",
+    "tools/INTEGRITY_HASHES.txt": "2266622aae6388b7e5cb667006d4deb292ff1f26c5f0c0007b7edd59162e226b",
     "tools/capture_release.py": "47849fed67ceb1df19528c14efc6fb0ab270b65500eb582e07094fa0393de62d",
     "tools/preflight.py": "edf325c234c1ddc63219ab857f049360e6c2e02417cb2ed4adda118ee7a94e50",
     "tools/setup_credentials.py": "9c34b6e23ce81b0bdeb96cf636a9a32511778f120d1ebda64cf5ce810877c600",
     "tools/validate_student_repo.py": "106679a7ef96c3a7113026c3e9119532703d6350bcd609acc976cd5059dbeb29",
     "tools/verify_integrity.py": "dd0864007deecbca278bfb724d14c005444e28fdefcc55fd8f04948b1e6414ef"
   },
-  "package_sha256": "88266b7e5891782fabcde3385dd2c6a2ad2f0dd61b0328d1ce7f4313677c1581",
+  "package_sha256": "920c7a3328562e79001199446c5e8cce0e074509cf5b60f741983499c2fba34c",
   "schema_version": 1
 }
