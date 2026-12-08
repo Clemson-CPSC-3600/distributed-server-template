@@ -68,7 +68,12 @@ class CRCClient(object):
 
     def start_listening_to_server(self):
         self.idle = False
-        self.listener = threading.Thread(target=self.listen_for_server_input)
+        # Daemon thread: if the student's server thread crashes it never closes
+        # this socket, and a non-daemon reader would keep the whole pytest
+        # process alive forever.
+        self.listener = threading.Thread(target=self.listen_for_server_input,
+                                         name="client-listener:%s" % self.client_name,
+                                         daemon=True)
         self.listener.start()
 
 
@@ -76,11 +81,19 @@ class CRCClient(object):
         try:
             while not self.request_terminate:
                 self.idle = True
-                if not select.select([self.sock], [], [], 0.02)[0]:
-                    continue
-                self.idle = False
-                self.generation += 1
-                rcvd = self.sock.recv(2048)
+                try:
+                    if not select.select([self.sock], [], [], 0.02)[0]:
+                        continue
+                    self.idle = False
+                    self.generation += 1
+                    rcvd = self.sock.recv(2048)
+                except (OSError, ValueError):
+                    # The test harness closes this socket during teardown
+                    # (select() then raises OSError or ValueError for the
+                    # closed fd); that is a normal shutdown, not a client crash.
+                    if self.request_terminate:
+                        return
+                    raise
                 if rcvd:
                     self.handle_messages(rcvd)
                 else:

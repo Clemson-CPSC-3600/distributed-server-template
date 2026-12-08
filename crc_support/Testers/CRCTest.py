@@ -1,5 +1,6 @@
-import threading, os, re, time, sys, json, copy
+import threading, os, re, time, sys, json, copy, traceback
 from optparse import OptionParser
+from socket import SHUT_RDWR
 from abc import ABC, abstractmethod
 
 from crc_support.quiescence import Traffic, wait_for_quiet
@@ -151,13 +152,35 @@ class CRCTest(ABC):
 
 
     def run_test(self, test):
-        try:
-            self.threads.clear()
-            self.servers.clear()
-            self.clients.clear()
-            self.quiet_deadline_missed = False
-            Traffic.reset()
+        self.threads.clear()
+        self.servers.clear()
+        self.clients.clear()
+        self.thread_crashes = []
+        # Per-scenario quiescence state (see crc_support/quiescence.py).
+        self.quiet_deadline_missed = False
+        Traffic.reset()
 
+        # The student's server runs in a background thread, so an exception in
+        # it never reaches this method: the thread just dies and the test fails
+        # later on a confusing state mismatch. Record those exceptions here so
+        # the real traceback becomes the test's failure message.
+        previous_excepthook = threading.excepthook
+        threading.excepthook = self.record_thread_crash
+        try:
+            passed, errors, exception = self.run_commands(test)
+            crash_report = self.format_thread_crashes()
+            if crash_report:
+                passed = False
+                errors = crash_report + ("\n" + errors if errors else "")
+            if errors and not passed:
+                print("\n" + errors)
+            return passed, errors, exception
+        finally:
+            self.close_client_sockets()
+            threading.excepthook = previous_excepthook
+
+    def run_commands(self, test):
+        try:
             # Loop through all of the commands in this test
             for command in test['commands']:
                 # Parse out the first command, which dictates what happens on this row
@@ -188,13 +211,66 @@ class CRCTest(ABC):
 
         except Exception as e:
             if self.catch_exceptions:
+                # Format now: once this except block exits the traceback is gone.
+                errors = ("The test stopped because of an exception:\n"
+                          + traceback.format_exc())
                 for x in self.threads.values():
                     x['app'].request_terminate = True
                 for x in self.threads.values():
                     x['thread'].join()
-                return False, "", e
+                return False, errors, e
             else: 
                 raise e
+
+    ######################################################################
+    # Thread crash reporting and teardown
+
+    def record_thread_crash(self, hook_args):
+        if hook_args.exc_type is SystemExit:
+            return
+        # Skip the threading-module frames so the trace starts at run().
+        tb = hook_args.exc_traceback
+        while tb is not None and tb.tb_frame.f_code.co_filename == threading.__file__:
+            tb = tb.tb_next
+        thread_name = hook_args.thread.name if hook_args.thread else "unknown thread"
+        trace = "".join(traceback.format_exception(
+            hook_args.exc_type, hook_args.exc_value, tb))
+        self.thread_crashes.append((thread_name, trace))
+
+    def format_thread_crashes(self):
+        if not self.thread_crashes:
+            return ""
+        lines = []
+        for thread_name, trace in self.thread_crashes:
+            kind, _, name = thread_name.partition(":")
+            if kind == "server":
+                lines.append("Server '%s' crashed with an exception:" % name)
+            elif kind in ("client", "client-listener"):
+                lines.append("Test client '%s' crashed with an exception:" % name)
+            else:
+                lines.append("Thread '%s' crashed with an exception:" % thread_name)
+            lines.append(trace.rstrip())
+            lines.append("")
+        lines.append("Any state mismatches listed below are a consequence of this crash; "
+                     "fix the exception first.")
+        return "\n".join(lines)
+
+    def close_client_sockets(self):
+        # Test clients block in recv() until their server closes the socket.
+        # If the server crashed it never will, so unblock them from this side.
+        for client in self.clients.values():
+            client.request_terminate = True
+            sock = getattr(client, "sock", None)
+            if sock is None:
+                continue
+            try:
+                sock.shutdown(SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                sock.close()
+            except OSError:
+                pass
 
     ######################################################################
     def launch_servers(self, config):
@@ -221,7 +297,7 @@ class CRCTest(ABC):
         options, args = self.server_op.parse_args(args)
         server = self.CRCServerModule(options, run_on_localhost=True)
 
-        x = threading.Thread(target=server.run)
+        x = threading.Thread(target=server.run, name="server:%s" % server.server_name)
         self.threads[server.server_name] = {
             'thread':x,
             'app':server
@@ -252,7 +328,7 @@ class CRCTest(ABC):
         options, args = self.client_op.parse_args(args)
         client = self.CRCClientModule(options, run_on_localhost=True)
         
-        x = threading.Thread(target=client.run)
+        x = threading.Thread(target=client.run, name="client:%s" % client.client_name)
         self.threads[client.client_name] = {
             'thread':x,
             'app':client
