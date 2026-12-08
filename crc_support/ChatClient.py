@@ -1,6 +1,7 @@
 from optparse import OptionParser
 from socket import *
 import os, sys, threading
+import select
 import selectors
 import logging
 import types
@@ -11,6 +12,8 @@ class CRCClient(object):
     
     def __init__(self, options, run_on_localhost=False):
         self.request_terminate = False
+        self.idle = True        # False while there is input this client has not finished with
+        self.generation = 0     # Counts the reads this client has done
 
         self.serveraddr = options.serverhost
         self.serverport = options.serverport
@@ -64,30 +67,40 @@ class CRCClient(object):
         
 
     def start_listening_to_server(self):
-        # Daemon thread: this loop blocks in recv() until the server closes the
-        # socket. If the student's server thread crashes it never does, and a
-        # non-daemon reader would keep the whole pytest process alive forever.
-        x = threading.Thread(target=self.listen_for_server_input,
-                             name="client-listener:%s" % self.client_name,
-                             daemon=True)
-        x.start()
+        self.idle = False
+        # Daemon thread: if the student's server thread crashes it never closes
+        # this socket, and a non-daemon reader would keep the whole pytest
+        # process alive forever.
+        self.listener = threading.Thread(target=self.listen_for_server_input,
+                                         name="client-listener:%s" % self.client_name,
+                                         daemon=True)
+        self.listener.start()
 
 
     def listen_for_server_input(self):
-        while not self.request_terminate:
-            try:
-                rcvd = self.sock.recv(2048)
-            except OSError:
-                # The test harness closes this socket during teardown; that is
-                # a normal shutdown, not a client crash.
-                if self.request_terminate:
-                    return
-                raise
-            if rcvd:
-                self.handle_messages(rcvd)
-            else:
-                self.print_info("Server has disconnected!")
-                self.request_terminate = True
+        try:
+            while not self.request_terminate:
+                self.idle = True
+                try:
+                    if not select.select([self.sock], [], [], 0.02)[0]:
+                        continue
+                    self.idle = False
+                    self.generation += 1
+                    rcvd = self.sock.recv(2048)
+                except (OSError, ValueError):
+                    # The test harness closes this socket during teardown
+                    # (select() then raises OSError or ValueError for the
+                    # closed fd); that is a normal shutdown, not a client crash.
+                    if self.request_terminate:
+                        return
+                    raise
+                if rcvd:
+                    self.handle_messages(rcvd)
+                else:
+                    self.print_info("Server has disconnected!")
+                    self.request_terminate = True
+        finally:
+            self.idle = True
 
     # This is a function stub that will be completed in a future assignment
     def handle_messages(self, recv_data):

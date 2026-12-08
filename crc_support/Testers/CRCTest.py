@@ -3,6 +3,13 @@ from optparse import OptionParser
 from socket import SHUT_RDWR
 from abc import ABC, abstractmethod
 
+from crc_support.quiescence import Traffic, wait_for_quiet
+
+# How long a WAIT gives the network to finish before deciding it never will.  A
+# correct network needs a small fraction of a second, so this only matters on an
+# extremely overloaded machine or for a server that never stops sending.
+QUIET_DEADLINE_SECONDS = 10.0
+
 class CRCTest(ABC):
     
     def __init__(self, CRCServerModule, CRCClientModule, catch_exceptions):
@@ -14,6 +21,7 @@ class CRCTest(ABC):
         self.threads = {}
         self.servers = {}
         self.clients = {}
+        self.quiet_deadline_missed = False
 
         ######################################################################
         # The mapping between commands and functions
@@ -148,6 +156,9 @@ class CRCTest(ABC):
         self.servers.clear()
         self.clients.clear()
         self.thread_crashes = []
+        # Per-scenario quiescence state (see crc_support/quiescence.py).
+        self.quiet_deadline_missed = False
+        Traffic.reset()
 
         # The student's server runs in a background thread, so an exception in
         # it never reaches this method: the thread just dies and the test fails
@@ -187,6 +198,13 @@ class CRCTest(ABC):
             # Wait until all of the threads have finished running
             for x in self.threads.values():
                 x['thread'].join()
+
+            # A client's listening thread must not still be reading during the next
+            # scenario, where its bytes would throw off the count.
+            for x in self.threads.values():
+                listener = getattr(x['app'], 'listener', None)
+                if listener:
+                    listener.join(5)
 
             passed, errors = self.check_test_results(test, self.servers, self.clients)
             return passed, errors, None
@@ -337,10 +355,15 @@ class CRCTest(ABC):
 
 
     ######################################################################
-    # One arg: time to wait
+    # One arg: the seconds this step allowed back when it was a fixed sleep. It now
+    # waits for the network to go quiet. After one wait misses its deadline, the rest
+    # use that shorter time, so a server that never goes quiet still fails promptly.
     def wait(self, args):
-        print("*CMD.........\tWaiting... %s" % args)
-        time.sleep(float(args))
+        print("*CMD.........\tWaiting for the network to go quiet...")
+        seconds = float(args)
+        deadline = seconds if self.quiet_deadline_missed else max(seconds, QUIET_DEADLINE_SECONDS)
+        if not wait_for_quiet(self.threads.values(), deadline, seconds):
+            self.quiet_deadline_missed = True
 
 
     ######################################################################
