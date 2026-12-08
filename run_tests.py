@@ -325,6 +325,7 @@ class BundleTestRunner:
 
         test_markers = {}
         unmarked_count = 0
+        load_errors = []
         tests_dir = self.root_dir / "tests"
 
         # rglob (not glob) so a project that organizes tests into
@@ -332,7 +333,7 @@ class BundleTestRunner:
         # its markers picked up. Pytest collects recursively by default; if
         # the marker scan didn't, every nested test would be silently
         # treated as unmarked and excluded from grading.
-        for test_file in tests_dir.rglob("test_*.py"):
+        for test_file in sorted(tests_dir.rglob("test_*.py")):
             spec = importlib.util.spec_from_file_location(
                 f"tests.{test_file.stem}", test_file
             )
@@ -342,7 +343,12 @@ class BundleTestRunner:
             module = importlib.util.module_from_spec(spec)
             try:
                 spec.loader.exec_module(module)
-            except Exception:
+            except Exception as exc:
+                # Never drop a file silently. Graded test files import the
+                # student's code, so one syntax error there removes every
+                # graded test and each bundle would just say "No tests
+                # found" with no hint why. Record it for print_bundle_results.
+                load_errors.append(self._describe_load_error(test_file, exc))
                 continue
 
             for name in dir(module):
@@ -381,8 +387,145 @@ class BundleTestRunner:
                         }
 
         self._unmarked_count = unmarked_count
+        self._load_errors = load_errors
         self._cached_test_markers = test_markers
         return test_markers
+
+    def _display_path(self, path):
+        """Path relative to the project root when inside it, with / separators."""
+        try:
+            return Path(path).resolve().relative_to(
+                self.root_dir.resolve()
+            ).as_posix()
+        except (ValueError, OSError):
+            return str(path)
+
+    def _describe_load_error(self, test_file, exc):
+        """Summarize why a test module could not be imported.
+
+        The location points at the line that actually broke, which is
+        usually in the student's src/ code rather than the test file: a
+        SyntaxError carries its own filename/lineno, and for anything else
+        we take the deepest traceback frame inside the project (skipping
+        the venv, whose frames are never the student's to fix).
+        """
+        import traceback
+
+        location = None
+        source_line = None
+        if isinstance(exc, SyntaxError) and exc.filename:
+            location = f"{self._display_path(exc.filename)}:{exc.lineno}"
+            source_line = (exc.text or "").strip() or None
+        else:
+            root = self.root_dir.resolve()
+            for frame in reversed(traceback.extract_tb(exc.__traceback__)):
+                try:
+                    frame_path = Path(frame.filename).resolve()
+                    rel = frame_path.relative_to(root)
+                except (ValueError, OSError):
+                    continue
+                if rel.parts and rel.parts[0] in ("venv", ".venv"):
+                    continue
+                location = f"{rel.as_posix()}:{frame.lineno}"
+                source_line = (frame.line or "").strip() or None
+                break
+
+        # Graded files are the ones that matter to the student's score.
+        # Decide from the source text, since the module never finished
+        # importing and its markers can't be inspected. A marker whose
+        # bundle number isn't a literal (or can't be read) is assumed to
+        # touch every bundle -- over-blocking beats awarding a bundle
+        # whose tests never ran.
+        try:
+            source = test_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            source = ""
+        graded = "mark.bundle" in source
+        bundles = set()
+        if graded:
+            literal = re.findall(r"mark\.bundle\(\s*(\d+)\s*\)", source)
+            bundles = {int(n) for n in literal}
+            any_marker = len(re.findall(r"mark\.bundle\(", source))
+            if (not bundles or len(literal) < any_marker
+                    or not bundles <= {1, 2, 3}):
+                bundles = {1, 2, 3}
+
+        message = str(exc).strip()
+        if isinstance(exc, SyntaxError):
+            message = exc.msg or message
+        return {
+            "file": self._display_path(test_file),
+            "graded": graded,
+            "bundles": sorted(bundles),
+            "error": f"{type(exc).__name__}: {message}" if message
+                     else type(exc).__name__,
+            "location": location,
+            "source_line": source_line,
+            "traceback": "".join(
+                traceback.format_exception(type(exc), exc, exc.__traceback__)
+            ),
+        }
+
+    def _print_load_errors(self):
+        """Explain test files the marker scan could not import.
+
+        Graded files are always shown with the error that stopped them,
+        grouped so three test files broken by the same line in the
+        student's code produce one cause, not three. Ungraded
+        (infrastructure) files only get a one-line count unless -v.
+        Returns True if any graded file failed to load.
+        """
+        errors = getattr(self, "_load_errors", None) or []
+        graded = [e for e in errors if e["graded"]]
+        ungraded = [e for e in errors if not e["graded"]]
+
+        if graded:
+            noun = "file" if len(graded) == 1 else "files"
+            print(
+                f"{RED}{BOLD}[!] {len(graded)} graded test {noun} could not "
+                f"be loaded, so their tests did not run:{RESET}"
+            )
+            causes = {}
+            for entry in graded:
+                key = (entry["error"], entry["location"], entry["source_line"])
+                causes.setdefault(key, []).append(entry["file"])
+            for (error, location, source_line), files in causes.items():
+                for name in files:
+                    print(f"    {name}")
+                print(f"  {BOLD}Cause:{RESET} {error}")
+                if location:
+                    print(f"    at {location}")
+                if source_line:
+                    print(f"        {source_line}")
+            print(
+                f"  Fix this error first, then run the tests again. Python "
+                f"stops reading a file at the first error, so fixing it may "
+                f"reveal another.\n"
+            )
+            if self.verbose:
+                for entry in graded:
+                    print(f"--- Full traceback for {entry['file']} ---")
+                    print(entry["traceback"])
+
+        if ungraded:
+            noun = "file" if len(ungraded) == 1 else "files"
+            if self.verbose:
+                print(
+                    f"{YELLOW}[!] {len(ungraded)} ungraded test {noun} could "
+                    f"not be loaded:{RESET}"
+                )
+                for entry in ungraded:
+                    print(f"    {entry['file']}: {entry['error']}")
+                    if entry["location"]:
+                        print(f"      at {entry['location']}")
+                print()
+            else:
+                print(
+                    f"  ({len(ungraded)} ungraded test {noun} could not be "
+                    f"loaded - run with -v for details)\n"
+                )
+
+        return bool(graded)
 
     def get_selected_test_nodeids(self, test_markers):
         """Return pytest node ids for the active selection.
@@ -860,16 +1003,30 @@ class BundleTestRunner:
         Sole authority for "did bundle N pass?" -- every other consumer
         (print_bundle_results, write_status_cache, downstream graders) calls
         this so they cannot disagree.
+
+        A bundle with a graded test file that failed to import is never
+        complete: some of its tests didn't run, so "5/5 passed" would be
+        5 of an unknown total.
         """
+        load_errors = [
+            e for e in (getattr(self, "_load_errors", None) or [])
+            if e["graded"]
+        ]
+        unloaded_bundles = set()
+        for entry in load_errors:
+            unloaded_bundles.update(entry["bundles"])
+
         bundle_status = {}
         for bundle in [1, 2, 3]:
             tests = bundles_data[bundle]
             total = len(tests)
             passed = sum(1 for test in tests if test["passed"])
+            load_failed = bundle in unloaded_bundles
             bundle_status[bundle] = {
                 "total": total,
                 "passed": passed,
-                "complete": total > 0 and passed == total,
+                "complete": total > 0 and passed == total and not load_failed,
+                "load_failed": load_failed,
             }
 
         grade = "Not Passing"
@@ -881,7 +1038,16 @@ class BundleTestRunner:
                 if bundle_status[3]["complete"]:
                     grade, points = "A", 100
 
-        return {"bundles": bundle_status, "grade": grade, "points": points}
+        return {
+            "bundles": bundle_status,
+            "grade": grade,
+            "points": points,
+            "load_errors": [
+                {k: e[k] for k in ("file", "bundles", "error", "location",
+                                   "source_line")}
+                for e in load_errors
+            ],
+        }
 
     def write_status_cache(self, status):
         """Persist the last bundle status so downstream graders can grade
@@ -940,6 +1106,8 @@ class BundleTestRunner:
                 "skipped - template infrastructure, not part of the grade)\n"
             )
 
+        graded_load_failed = self._print_load_errors()
+
         bundle_names = {
             1: "Bundle 1 (Core Requirements)",
             2: "Bundle 2 (Intermediate Features)",
@@ -955,7 +1123,14 @@ class BundleTestRunner:
         for bundle in [1, 2, 3]:
             status = bundle_status[bundle]
             if status["total"] == 0:
-                print(f"[ ] {BOLD}{bundle_names[bundle]}{RESET}: No tests found")
+                if status["load_failed"]:
+                    reason = (
+                        f"{RED}No tests could run - a test file failed to "
+                        f"load (see error above){RESET}"
+                    )
+                else:
+                    reason = "No tests found"
+                print(f"[ ] {BOLD}{bundle_names[bundle]}{RESET}: {reason}")
                 continue
 
             icon = f"{GREEN}[PASS]{RESET}" if status["complete"] else f"{RED}[FAIL]{RESET}"
@@ -966,6 +1141,10 @@ class BundleTestRunner:
                 f"{icon} {BOLD}{bundle_names[bundle]}{RESET}: "
                 f"{completion} tests passed ({percentage:.0f}%)"
             )
+            if status["load_failed"]:
+                header_line += (
+                    f" {RED}- more tests could not load (see error above){RESET}"
+                )
 
             # Spec grading: any bundle above the focus bundle is effectively
             # locked, regardless of whether its own tests pass independently.
@@ -1011,7 +1190,12 @@ class BundleTestRunner:
         print("- Pass Bundle 1 -> C, Bundles 1+2 -> B, all three -> A")
 
         print(f"\n{BOLD}Next Steps:{RESET}")
-        if not bundle_status[1]["complete"]:
+        if graded_load_failed:
+            print(
+                f"{RED}-> Fix the error shown above so all graded tests "
+                f"can load and run{RESET}"
+            )
+        elif not bundle_status[1]["complete"]:
             print("-> Focus on Bundle 1 tests (core requirements)")
         elif not bundle_status[2]["complete"]:
             print("-> Work on Bundle 2 tests (intermediate features)")
@@ -1026,13 +1210,22 @@ class BundleTestRunner:
         tests = bundles_data[self.bundle]
         total = len(tests)
         passed = sum(1 for test in tests if test["passed"])
-        complete = total > 0 and passed == total
+        load_failed = any(
+            e["graded"] and self.bundle in e["bundles"]
+            for e in (getattr(self, "_load_errors", None) or [])
+        )
+        complete = total > 0 and passed == total and not load_failed
         icon = f"{GREEN}[PASS]{RESET}" if complete else f"{RED}[FAIL]{RESET}"
 
         print("\n" + "=" * 80)
         print(f"{BOLD}FOCUSED BUNDLE {self.bundle} RESULTS{RESET}")
         print("=" * 80)
-        print(f"{icon} Bundle {self.bundle}: {passed}/{total} tests passed")
+        self._print_load_errors()
+        suffix = (
+            f" {RED}- more tests could not load (see error above){RESET}"
+            if load_failed else ""
+        )
+        print(f"{icon} Bundle {self.bundle}: {passed}/{total} tests passed{suffix}")
 
         if not complete:
             groups = self._build_component_groups(tests)
