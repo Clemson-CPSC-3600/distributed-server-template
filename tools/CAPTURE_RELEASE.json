@@ -38,7 +38,7 @@
     "AI_POLICY.md": "e424cee72142bfa2a7601098ec78a50429526664bf0387fd2aac7edf11aa8c10",
     "PROCESS_TRACKING.md": "4e4186238c82020cc15dbf3cfce242487b5419cae50b58946ebc440c006381d8",
     "docs/capture-release.md": "4f439bc10c4f378d27a4fb858f2879078f9361fa76a7dc78ff3a1aef7a33ec50",
-    "run_tests.py": "dabb2f5a527afb2cd438c37299208ec4af74f9d5e2f5c37d633293988d5ec315",
+    "run_tests.py": "82fcb46efe3ab29dd19f7e5a0bc93cf9862dddaa5101201084e509b3b2cf941a",
     "tests/_capture/__init__.py": "741c585de6a7f26a7c1f532c2c1d77b10c71df9bc941504231f9ecbe45502785",
     "tests/_capture/__main__.py": "64a78610c6bb0c48cb4e84fb3964e0c11eef49f06a447865e860dc5bec610700",
     "tests/_capture/agent_adapters/__init__.py": "921788970898f9ca386a11cb0b9f826f80ec3e238f9fab99d55572f5663a0058",
@@ -146,6 +146,6 @@
     "tools/validate_student_repo.py": "106679a7ef96c3a7113026c3e9119532703d6350bcd609acc976cd5059dbeb29",
     "tools/verify_integrity.py": "dd0864007deecbca278bfb724d14c005444e28fdefcc55fd8f04948b1e6414ef"
   },
-  "package_sha256": "3f91a33e4abbbbbe9767ccd403365b8b780b2c199c2863508d302d7bac2fdda2",
+  "package_sha256": "88266b7e5891782fabcde3385dd2c6a2ad2f0dd61b0328d1ce7f4313677c1581",
   "schema_version": 1
 }
